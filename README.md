@@ -22,7 +22,65 @@ DPDP Shield helps applications detect and mask sensitive personal information be
 
 ## Project Status
 
-Currently in the planning and initialization stage.
+Slice 1 (local development environment & health checks) is set up.
+
+## Local Development Setup
+
+### Prerequisites
+
+- Node.js 22+ and npm
+- Python 3.11+
+- Docker Desktop (or Docker Engine + Docker Compose)
+
+### 1. Configure Environment Variables
+
+Copy `.env.example` to `.env`:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+### 2. Start Infrastructure Services
+
+Start PostgreSQL, Redis, and Qdrant:
+
+```powershell
+docker compose up -d
+```
+
+### 3. Run the Fastify API (`apps/api`)
+
+```powershell
+cd apps/api
+npm install
+npm run dev
+```
+
+Verify health endpoint: `GET http://localhost:3000/health`
+
+Run API tests:
+
+```powershell
+npm test
+```
+
+### 4. Run the FastAPI PII Detector (`services/pii-detector`)
+
+```powershell
+cd services/pii-detector
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+Verify health endpoint: `GET http://localhost:8000/health`
+
+Run Python tests:
+
+```powershell
+pytest
+```
 
 ## Important
 
