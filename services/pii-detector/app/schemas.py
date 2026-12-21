@@ -13,8 +13,8 @@ SupportedEntity = Literal[
 ]
 
 
-class DetectRequest(BaseModel):
-    """Request payload for PII detection."""
+class _TextAnalysisRequest(BaseModel):
+    """Shared validated request payload for detection and masking."""
 
     text: str = Field(..., min_length=1, max_length=50_000)
     score_threshold: float = Field(
@@ -47,6 +47,10 @@ class DetectRequest(BaseModel):
         return value
 
 
+class DetectRequest(_TextAnalysisRequest):
+    """Request payload for PII detection."""
+
+
 class DetectedEntityResponse(BaseModel):
     """Metadata for a single detected PII span without raw text."""
 
@@ -60,3 +64,25 @@ class DetectResponse(BaseModel):
     """Response payload containing detected entity metadata."""
 
     entities: list[DetectedEntityResponse]
+
+
+class MaskRequest(_TextAnalysisRequest):
+    """Request payload for PII masking."""
+
+
+class MaskedEntityResponse(BaseModel):
+    """Metadata for a single masked PII span without raw text."""
+
+    entity_type: str
+    start: int
+    end: int
+    score: float
+    placeholder: str
+
+
+class MaskResponse(BaseModel):
+    """Response payload containing masked text and non-identifying metadata."""
+
+    masked_text: str
+    entities: list[MaskedEntityResponse]
+    entity_counts: dict[str, int]

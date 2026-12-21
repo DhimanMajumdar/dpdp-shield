@@ -6,7 +6,15 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.engine import DetectionEngine
-from app.schemas import DetectedEntityResponse, DetectRequest, DetectResponse
+from app.masking import MaskingEngine
+from app.schemas import (
+    DetectedEntityResponse,
+    DetectRequest,
+    DetectResponse,
+    MaskedEntityResponse,
+    MaskRequest,
+    MaskResponse,
+)
 
 
 class HealthResponse(BaseModel):
@@ -19,10 +27,9 @@ def create_app(engine: DetectionEngine | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
-        if engine is not None:
-            application.state.detection_engine = engine
-        else:
-            application.state.detection_engine = DetectionEngine()
+        detection_engine = engine if engine is not None else DetectionEngine()
+        application.state.detection_engine = detection_engine
+        application.state.masking_engine = MaskingEngine(detection_engine)
         yield
 
     app = FastAPI(
@@ -74,6 +81,29 @@ def create_app(engine: DetectionEngine | None = None) -> FastAPI:
                 )
                 for item in results
             ]
+        )
+
+    @app.post("/mask", response_model=MaskResponse)
+    async def mask(payload: MaskRequest, request: Request) -> MaskResponse:
+        masking_engine: MaskingEngine = request.app.state.masking_engine
+        result = masking_engine.mask(
+            text=payload.text,
+            score_threshold=payload.score_threshold,
+            entities=payload.entities,
+        )
+        return MaskResponse(
+            masked_text=result.masked_text,
+            entities=[
+                MaskedEntityResponse(
+                    entity_type=item.entity_type,
+                    start=item.start,
+                    end=item.end,
+                    score=item.score,
+                    placeholder=item.placeholder,
+                )
+                for item in result.entities
+            ],
+            entity_counts=result.entity_counts,
         )
 
     return app
