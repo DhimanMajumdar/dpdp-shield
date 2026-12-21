@@ -7,6 +7,44 @@ export interface EnvConfig {
   nodeEnv: string;
   host: string;
   port: number;
+  piiServiceUrl: string;
+  piiServiceTimeoutMs: number;
+}
+
+function parsePiiServiceUrl(raw: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error("Invalid PII_SERVICE_URL format.");
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Invalid PII_SERVICE_URL protocol; expected http or https.");
+  }
+
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new Error("PII_SERVICE_URL must not contain credentials.");
+  }
+
+  if (
+    parsed.search !== "" ||
+    parsed.hash !== "" ||
+    raw.includes("?") ||
+    raw.includes("#")
+  ) {
+    throw new Error("PII_SERVICE_URL must not contain query strings or fragments.");
+  }
+
+  return parsed.toString().replace(/\/+$/, "");
+}
+
+function parseTimeoutMs(raw: string): number {
+  const timeoutMs = Number(raw);
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 60000) {
+    throw new Error(`Invalid PII_SERVICE_TIMEOUT_MS value: "${raw}"`);
+  }
+  return timeoutMs;
 }
 
 /**
@@ -20,9 +58,14 @@ export function loadEnv(): EnvConfig {
     throw new Error(`Invalid API_PORT value: "${portRaw}"`);
   }
 
+  const piiServiceUrlRaw = process.env.PII_SERVICE_URL ?? "http://localhost:8000";
+  const piiTimeoutRaw = process.env.PII_SERVICE_TIMEOUT_MS ?? "5000";
+
   return {
     nodeEnv: process.env.NODE_ENV ?? "development",
     host: process.env.API_HOST ?? "0.0.0.0",
     port,
+    piiServiceUrl: parsePiiServiceUrl(piiServiceUrlRaw),
+    piiServiceTimeoutMs: parseTimeoutMs(piiTimeoutRaw),
   };
 }

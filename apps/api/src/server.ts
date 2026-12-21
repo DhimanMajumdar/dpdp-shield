@@ -3,7 +3,10 @@ import { loadEnv } from "./config/env";
 
 async function start(): Promise<void> {
   const env = loadEnv();
-  const app = buildApp();
+  const app = buildApp({
+    piiServiceUrl: env.piiServiceUrl,
+    piiServiceTimeoutMs: env.piiServiceTimeoutMs,
+  });
 
   try {
     await app.listen({ host: env.host, port: env.port });
