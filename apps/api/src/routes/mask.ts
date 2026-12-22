@@ -1,7 +1,9 @@
 import { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { AuditErrorCategory } from "../services/auditService";
 import {
+  DetectRequestPayload,
   MaskRequestPayload,
+  MaskResponsePayload,
   PiiClient,
   PiiServiceInvalidResponseError,
   PiiServiceTimeoutError,
@@ -9,6 +11,11 @@ import {
   PiiServiceUpstreamError,
   SUPPORTED_ENTITIES,
 } from "../services/piiClient";
+import {
+  DEFAULT_PRIVACY_POLICY,
+  evaluatePolicy,
+  PrivacyPolicy,
+} from "../services/policyEngine";
 
 export interface MaskAuditState {
   startMs: number;
@@ -86,7 +93,8 @@ const maskBodySchema = {
  */
 export function registerMaskRoutes(
   app: FastifyInstance,
-  piiClient: PiiClient
+  piiClient: PiiClient,
+  privacyPolicy: PrivacyPolicy = DEFAULT_PRIVACY_POLICY
 ): void {
   app.post<{ Body: MaskRequestPayload }>(
     "/v1/mask",
@@ -99,7 +107,7 @@ export function registerMaskRoutes(
       request: FastifyRequest<{ Body: MaskRequestPayload }>,
       reply: FastifyReply
     ) => {
-      const { text, score_threshold, entities } = request.body;
+      const { text, score_threshold } = request.body;
 
       if (text.trim().length === 0) {
         setMaskAuditError(request, "validation_error");
@@ -120,16 +128,50 @@ export function registerMaskRoutes(
         });
       }
 
-      const payload: MaskRequestPayload = { text };
+      const detectPayload: DetectRequestPayload = {
+        text,
+        entities: [...SUPPORTED_ENTITIES],
+      };
       if (score_threshold !== undefined) {
-        payload.score_threshold = score_threshold;
-      }
-      if (entities !== undefined) {
-        payload.entities = entities;
+        detectPayload.score_threshold = score_threshold;
       }
 
       try {
-        const result = await piiClient.mask(payload);
+        const detectResult = await piiClient.detect(detectPayload);
+        const evaluation = evaluatePolicy(privacyPolicy, detectResult.entities);
+
+        if (evaluation.decision === "block") {
+          setMaskAuditError(request, "policy_blocked");
+          request.log.info(
+            { blockedEntities: evaluation.blockedEntities },
+            "Request blocked by privacy policy"
+          );
+          return reply.status(422).send({
+            error: "policy_blocked",
+            message: "Request blocked by privacy policy.",
+            blocked_entities: [...evaluation.blockedEntities],
+          });
+        }
+
+        if (evaluation.entitiesToMask.length === 0) {
+          const allowResult: MaskResponsePayload = {
+            masked_text: text,
+            entities: [],
+            entity_counts: {},
+          };
+          setMaskAuditSuccess(request, allowResult.entity_counts);
+          return reply.status(200).send(allowResult);
+        }
+
+        const maskPayload: MaskRequestPayload = {
+          text,
+          entities: [...evaluation.entitiesToMask],
+        };
+        if (score_threshold !== undefined) {
+          maskPayload.score_threshold = score_threshold;
+        }
+
+        const result = await piiClient.mask(maskPayload);
         setMaskAuditSuccess(request, result.entity_counts);
         return reply.status(200).send(result);
       } catch (err) {

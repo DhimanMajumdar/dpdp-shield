@@ -5,6 +5,8 @@ import {
   PiiServiceTimeoutError,
   PiiServiceUnavailableError,
   PiiServiceUpstreamError,
+  SUPPORTED_ENTITIES,
+  validateDetectResponse,
   validateMaskResponse,
 } from "../src/services/piiClient";
 
@@ -138,6 +140,158 @@ describe("HttpPiiClient", () => {
     await expect(invalidClient.mask({ text })).rejects.toBeInstanceOf(
       PiiServiceInvalidResponseError
     );
+  });
+
+  it("detects entities on 200 OK and forwards explicit supported entities", async () => {
+    const validDetect = {
+      entities: [
+        {
+          entity_type: "IN_PAN",
+          start: 4,
+          end: 14,
+          score: 0.9,
+        },
+      ],
+    };
+
+    let capturedUrl = "";
+    let capturedBody = "";
+    const client = new HttpPiiClient({
+      baseUrl: "http://localhost:8000/",
+      timeoutMs: 2000,
+      fetchFn: async (input, init) => {
+        capturedUrl = String(input);
+        capturedBody = String(init?.body ?? "");
+        return new Response(JSON.stringify(validDetect), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+
+    const result = await client.detect({
+      text: "PAN ABCPE1234F.",
+      entities: [...SUPPORTED_ENTITIES],
+    });
+
+    expect(capturedUrl).toBe("http://localhost:8000/detect");
+    expect(JSON.parse(capturedBody)).toEqual({
+      text: "PAN ABCPE1234F.",
+      entities: [...SUPPORTED_ENTITIES],
+    });
+    expect(result).toEqual(validDetect);
+  });
+
+  it("validates detect offsets using Unicode code-point length and maps detect errors", async () => {
+    const text = "😀 ABCPE1234F";
+    const validDetect = {
+      entities: [{ entity_type: "IN_PAN", start: 2, end: 12, score: 0.9 }],
+    };
+
+    const okClient = new HttpPiiClient({
+      baseUrl: "http://localhost:8000",
+      timeoutMs: 1000,
+      fetchFn: async () =>
+        new Response(JSON.stringify(validDetect), { status: 200 }),
+    });
+    await expect(okClient.detect({ text })).resolves.toEqual(validDetect);
+
+    const outOfRangeClient = new HttpPiiClient({
+      baseUrl: "http://localhost:8000",
+      timeoutMs: 1000,
+      fetchFn: async () =>
+        new Response(
+          JSON.stringify({
+            entities: [{ entity_type: "IN_PAN", start: 2, end: 13, score: 0.9 }],
+          }),
+          { status: 200 }
+        ),
+    });
+    await expect(outOfRangeClient.detect({ text })).rejects.toBeInstanceOf(
+      PiiServiceInvalidResponseError
+    );
+
+    const timeoutErr = new Error("Timed out");
+    timeoutErr.name = "TimeoutError";
+    const timeoutClient = new HttpPiiClient({
+      baseUrl: "http://localhost:8000",
+      timeoutMs: 1000,
+      fetchFn: async () => {
+        throw timeoutErr;
+      },
+    });
+    await expect(timeoutClient.detect({ text: "hello" })).rejects.toBeInstanceOf(
+      PiiServiceTimeoutError
+    );
+
+    const unavailableClient = new HttpPiiClient({
+      baseUrl: "http://localhost:8000",
+      timeoutMs: 1000,
+      fetchFn: async () => {
+        throw new TypeError("fetch failed");
+      },
+    });
+    await expect(
+      unavailableClient.detect({ text: "hello" })
+    ).rejects.toBeInstanceOf(PiiServiceUnavailableError);
+
+    const upstreamClient = new HttpPiiClient({
+      baseUrl: "http://localhost:8000",
+      timeoutMs: 1000,
+      fetchFn: async () => new Response("err", { status: 500 }),
+    });
+    await expect(
+      upstreamClient.detect({ text: "hello" })
+    ).rejects.toBeInstanceOf(PiiServiceUpstreamError);
+
+    const badJsonClient = new HttpPiiClient({
+      baseUrl: "http://localhost:8000",
+      timeoutMs: 1000,
+      fetchFn: async () => new Response("{bad", { status: 200 }),
+    });
+    await expect(badJsonClient.detect({ text: "hello" })).rejects.toBeInstanceOf(
+      PiiServiceInvalidResponseError
+    );
+  });
+});
+
+describe("validateDetectResponse", () => {
+  it("rejects malformed root, unsupported entity types, invalid offsets, and invalid scores", () => {
+    expect(() => validateDetectResponse(null, 20)).toThrow(
+      PiiServiceInvalidResponseError
+    );
+    expect(() => validateDetectResponse({ entities: "bad" }, 20)).toThrow(
+      PiiServiceInvalidResponseError
+    );
+    expect(() =>
+      validateDetectResponse(
+        { entities: [{ entity_type: "US_SSN", start: 0, end: 5, score: 0.9 }] },
+        20
+      )
+    ).toThrow(PiiServiceInvalidResponseError);
+
+    for (const [start, end] of [
+      [-1, 5],
+      [5, 5],
+      [10, 5],
+      [0, 21],
+    ]) {
+      expect(() =>
+        validateDetectResponse(
+          { entities: [{ entity_type: "IN_PAN", start, end, score: 0.9 }] },
+          20
+        )
+      ).toThrow(PiiServiceInvalidResponseError);
+    }
+
+    for (const score of [Number.NaN, Number.POSITIVE_INFINITY, -0.1, 1.1]) {
+      expect(() =>
+        validateDetectResponse(
+          { entities: [{ entity_type: "IN_PAN", start: 0, end: 10, score }] },
+          20
+        )
+      ).toThrow(PiiServiceInvalidResponseError);
+    }
   });
 });
 

@@ -3,6 +3,7 @@ import { SUPPORTED_ENTITIES } from "./piiClient";
 
 export const AUDIT_ERROR_CATEGORIES = [
   "validation_error",
+  "policy_blocked",
   "pii_service_timeout",
   "pii_service_unavailable",
   "pii_service_invalid_response",
