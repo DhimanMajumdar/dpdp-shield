@@ -73,6 +73,40 @@ describe("PgAuditLogger", () => {
     expect(params[9]).toBeNull();
   });
 
+  it("accepts policy_blocked on failure and rejects it on success", async () => {
+    const calls: Array<{ params: unknown[] }> = [];
+    const db: Queryable = {
+      query: async (_sql, params = []) => {
+        calls.push({ params });
+        return { rows: [] };
+      },
+    };
+    const logger = new PgAuditLogger(db);
+
+    await logger.record({
+      requestId: "req-policy-1",
+      eventType: "pii.mask",
+      outcome: "failure",
+      httpStatus: 422,
+      durationMs: 12,
+      errorCategory: "policy_blocked",
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0].params[8]).toBe("policy_blocked");
+
+    await expect(
+      logger.record({
+        requestId: "req-policy-2",
+        eventType: "pii.mask",
+        outcome: "success",
+        httpStatus: 200,
+        durationMs: 12,
+        errorCategory: "policy_blocked",
+      })
+    ).rejects.toThrow();
+  });
+
   it("rejects invalid metadata fields and combinations", async () => {
     const db: Queryable = {
       query: async () => {

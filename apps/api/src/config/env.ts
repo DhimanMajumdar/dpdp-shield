@@ -1,5 +1,6 @@
 import path from "node:path";
 import dotenv from "dotenv";
+import { loadPrivacyPolicy, PrivacyPolicy } from "../services/policyEngine";
 
 dotenv.config({ path: path.resolve(process.cwd(), "../../.env") });
 
@@ -10,6 +11,7 @@ export interface EnvConfig {
   piiServiceUrl: string;
   piiServiceTimeoutMs: number;
   databaseUrl: string;
+  privacyPolicy: PrivacyPolicy;
 }
 
 function parsePiiServiceUrl(raw: string): string {
@@ -97,5 +99,6 @@ export function loadEnv(): EnvConfig {
     piiServiceUrl: parsePiiServiceUrl(piiServiceUrlRaw),
     piiServiceTimeoutMs: parseTimeoutMs(piiTimeoutRaw),
     databaseUrl: parseDatabaseUrl(databaseUrlRaw),
+    privacyPolicy: loadPrivacyPolicy(process.env.PRIVACY_POLICY_JSON),
   };
 }

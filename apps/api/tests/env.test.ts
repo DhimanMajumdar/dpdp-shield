@@ -18,6 +18,29 @@ describe("loadEnv", () => {
     expect(env.port).toBe(3000);
     expect(env.piiServiceUrl).toBe("http://pii-detector:8000/api");
     expect(env.piiServiceTimeoutMs).toBe(3500);
+    expect(env.privacyPolicy).toEqual({
+      version: "1.0",
+      defaultAction: "mask",
+      entities: {},
+    });
+  });
+
+  it("loads and validates PRIVACY_POLICY_JSON when provided", () => {
+    process.env.PRIVACY_POLICY_JSON = JSON.stringify({
+      version: "1.0",
+      defaultAction: "mask",
+      entities: { IN_AADHAAR: "block", PERSON: "allow" },
+    });
+
+    const env = loadEnv();
+    expect(env.privacyPolicy).toEqual({
+      version: "1.0",
+      defaultAction: "mask",
+      entities: { IN_AADHAAR: "block", PERSON: "allow" },
+    });
+
+    process.env.PRIVACY_POLICY_JSON = "{invalid-json";
+    expect(() => loadEnv()).toThrow(/PRIVACY_POLICY_JSON/i);
   });
 
   it("rejects invalid API_PORT, PII_SERVICE_URL, and PII_SERVICE_TIMEOUT_MS without leaking URLs", () => {

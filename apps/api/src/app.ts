@@ -8,6 +8,7 @@ import {
 } from "./routes/mask";
 import { AuditLogger } from "./services/auditService";
 import { HttpPiiClient, PiiClient } from "./services/piiClient";
+import { DEFAULT_PRIVACY_POLICY, PrivacyPolicy } from "./services/policyEngine";
 
 export interface HealthResponse {
   status: "ok";
@@ -20,6 +21,7 @@ export interface BuildAppOptions {
   piiServiceUrl?: string;
   piiServiceTimeoutMs?: number;
   auditLogger?: AuditLogger;
+  privacyPolicy?: PrivacyPolicy;
 }
 
 const NOOP_AUDIT_LOGGER: AuditLogger = {
@@ -135,7 +137,9 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
       timeoutMs: options.piiServiceTimeoutMs ?? 5000,
     });
 
-  registerMaskRoutes(app, piiClient);
+  const privacyPolicy = options.privacyPolicy ?? DEFAULT_PRIVACY_POLICY;
+
+  registerMaskRoutes(app, piiClient, privacyPolicy);
 
   return app;
 }

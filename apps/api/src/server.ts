@@ -12,6 +12,7 @@ async function start(): Promise<void> {
     piiServiceUrl: env.piiServiceUrl,
     piiServiceTimeoutMs: env.piiServiceTimeoutMs,
     auditLogger,
+    privacyPolicy: env.privacyPolicy,
   });
 
   app.addHook("onClose", async () => {
