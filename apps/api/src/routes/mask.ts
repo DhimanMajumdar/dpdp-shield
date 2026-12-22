@@ -1,4 +1,5 @@
 import { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { AuditErrorCategory } from "../services/auditService";
 import {
   MaskRequestPayload,
   PiiClient,
@@ -8,6 +9,52 @@ import {
   PiiServiceUpstreamError,
   SUPPORTED_ENTITIES,
 } from "../services/piiClient";
+
+export interface MaskAuditState {
+  startMs: number;
+  entityCounts: Record<string, number>;
+  errorCategory: AuditErrorCategory | null;
+  recorded: boolean;
+}
+
+const maskAuditStates = new WeakMap<FastifyRequest, MaskAuditState>();
+
+export function initMaskAuditState(request: FastifyRequest): void {
+  maskAuditStates.set(request, {
+    startMs: performance.now(),
+    entityCounts: {},
+    errorCategory: null,
+    recorded: false,
+  });
+}
+
+export function getMaskAuditState(
+  request: FastifyRequest
+): MaskAuditState | undefined {
+  return maskAuditStates.get(request);
+}
+
+export function setMaskAuditError(
+  request: FastifyRequest,
+  category: AuditErrorCategory
+): void {
+  const state = maskAuditStates.get(request);
+  if (state) {
+    state.errorCategory = category;
+    state.entityCounts = {};
+  }
+}
+
+export function setMaskAuditSuccess(
+  request: FastifyRequest,
+  entityCounts: Record<string, number>
+): void {
+  const state = maskAuditStates.get(request);
+  if (state) {
+    state.entityCounts = entityCounts;
+    state.errorCategory = null;
+  }
+}
 
 const maskBodySchema = {
   type: "object",
@@ -55,6 +102,7 @@ export function registerMaskRoutes(
       const { text, score_threshold, entities } = request.body;
 
       if (text.trim().length === 0) {
+        setMaskAuditError(request, "validation_error");
         return reply.status(400).send({
           error: "validation_error",
           message: "text must not be empty or whitespace-only.",
@@ -65,6 +113,7 @@ export function registerMaskRoutes(
         score_threshold !== undefined &&
         !Number.isFinite(score_threshold)
       ) {
+        setMaskAuditError(request, "validation_error");
         return reply.status(400).send({
           error: "validation_error",
           message: "score_threshold must be a finite number.",
@@ -81,9 +130,11 @@ export function registerMaskRoutes(
 
       try {
         const result = await piiClient.mask(payload);
+        setMaskAuditSuccess(request, result.entity_counts);
         return reply.status(200).send(result);
       } catch (err) {
         if (err instanceof PiiServiceTimeoutError) {
+          setMaskAuditError(request, "pii_service_timeout");
           request.log.warn("PII detector request timed out");
           return reply.status(504).send({
             error: "pii_service_timeout",
@@ -92,6 +143,7 @@ export function registerMaskRoutes(
         }
 
         if (err instanceof PiiServiceUnavailableError) {
+          setMaskAuditError(request, "pii_service_unavailable");
           request.log.warn("PII detector service unavailable");
           return reply.status(503).send({
             error: "pii_service_unavailable",
@@ -100,6 +152,7 @@ export function registerMaskRoutes(
         }
 
         if (err instanceof PiiServiceInvalidResponseError) {
+          setMaskAuditError(request, "pii_service_invalid_response");
           request.log.warn("PII detector returned invalid response");
           return reply.status(502).send({
             error: "pii_service_invalid_response",
@@ -108,6 +161,7 @@ export function registerMaskRoutes(
         }
 
         if (err instanceof PiiServiceUpstreamError) {
+          setMaskAuditError(request, "pii_service_error");
           request.log.warn(
             { upstreamStatus: err.statusCode },
             "PII detector returned upstream error"
@@ -118,6 +172,7 @@ export function registerMaskRoutes(
           });
         }
 
+        setMaskAuditError(request, "internal_error");
         request.log.error("Unexpected error while masking text");
         return reply.status(500).send({
           error: "internal_error",

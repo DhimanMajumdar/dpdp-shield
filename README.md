@@ -22,7 +22,7 @@ DPDP Shield helps applications detect and mask sensitive personal information be
 
 ## Project Status
 
-Slice 1 (local development environment & health checks) is set up.
+Slices 1-5 are implemented: local infrastructure, Indian PII detection (`/detect`), irreversible PII masking (`/mask`), Fastify gateway (`/v1/mask`), and metadata-only PostgreSQL audit logging (`audit_logs`).
 
 ## Local Development Setup
 
@@ -53,10 +53,13 @@ docker compose up -d
 ```powershell
 cd apps/api
 npm install
+npm run migrate
 npm run dev
 ```
 
 Verify health endpoint: `GET http://localhost:3000/health`
+
+Test masking endpoint: `POST http://localhost:3000/v1/mask`
 
 Run API tests:
 
@@ -79,7 +82,7 @@ Verify health endpoint: `GET http://localhost:8000/health`
 Run Python tests:
 
 ```powershell
-pytest
+python -m pytest
 ```
 
 ## Important

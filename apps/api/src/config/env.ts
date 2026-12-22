@@ -9,6 +9,7 @@ export interface EnvConfig {
   port: number;
   piiServiceUrl: string;
   piiServiceTimeoutMs: number;
+  databaseUrl: string;
 }
 
 function parsePiiServiceUrl(raw: string): string {
@@ -47,6 +48,31 @@ function parseTimeoutMs(raw: string): number {
   return timeoutMs;
 }
 
+function parseDatabaseUrl(raw: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error("Invalid DATABASE_URL format.");
+  }
+
+  if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
+    throw new Error(
+      "Invalid DATABASE_URL protocol; expected postgres or postgresql."
+    );
+  }
+
+  if (!parsed.hostname) {
+    throw new Error("DATABASE_URL must include a hostname.");
+  }
+
+  if (!parsed.pathname || parsed.pathname === "/") {
+    throw new Error("DATABASE_URL must include a database name.");
+  }
+
+  return raw;
+}
+
 /**
  * Load and validate environment configuration for the Fastify API.
  */
@@ -60,6 +86,9 @@ export function loadEnv(): EnvConfig {
 
   const piiServiceUrlRaw = process.env.PII_SERVICE_URL ?? "http://localhost:8000";
   const piiTimeoutRaw = process.env.PII_SERVICE_TIMEOUT_MS ?? "5000";
+  const databaseUrlRaw =
+    process.env.DATABASE_URL ??
+    "postgresql://dpdp:dpdp_local_dev@localhost:55432/dpdp_shield";
 
   return {
     nodeEnv: process.env.NODE_ENV ?? "development",
@@ -67,5 +96,6 @@ export function loadEnv(): EnvConfig {
     port,
     piiServiceUrl: parsePiiServiceUrl(piiServiceUrlRaw),
     piiServiceTimeoutMs: parseTimeoutMs(piiTimeoutRaw),
+    databaseUrl: parseDatabaseUrl(databaseUrlRaw),
   };
 }

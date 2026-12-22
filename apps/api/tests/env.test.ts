@@ -51,5 +51,22 @@ describe("loadEnv", () => {
     process.env.PII_SERVICE_URL = "http://localhost:8000";
     process.env.PII_SERVICE_TIMEOUT_MS = "50";
     expect(() => loadEnv()).toThrow(/PII_SERVICE_TIMEOUT_MS/);
+
+    process.env.PII_SERVICE_TIMEOUT_MS = "5000";
+    process.env.DATABASE_URL = "not-a-url";
+    expect(() => loadEnv()).toThrow(/DATABASE_URL/);
+
+    process.env.DATABASE_URL = "mysql://user:pass@localhost:3306/db";
+    expect(() => loadEnv()).toThrow(/DATABASE_URL protocol/);
+
+    const dbSecretUrl = "postgresql://dpdp:supersecretpass@localhost:5432";
+    process.env.DATABASE_URL = dbSecretUrl;
+    expect(() => loadEnv()).toThrow(/database name/);
+    try {
+      loadEnv();
+    } catch (err) {
+      expect((err as Error).message).not.toContain("supersecretpass");
+      expect((err as Error).message).not.toContain(dbSecretUrl);
+    }
   });
 });
