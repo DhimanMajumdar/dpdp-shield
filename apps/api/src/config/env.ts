@@ -88,7 +88,7 @@ export function loadEnv(): EnvConfig {
   const piiTimeoutRaw = process.env.PII_SERVICE_TIMEOUT_MS ?? "5000";
   const databaseUrlRaw =
     process.env.DATABASE_URL ??
-    "postgresql://dpdp:dpdp_local_dev@localhost:5432/dpdp_shield";
+    "postgresql://dpdp:dpdp_local_dev@localhost:55432/dpdp_shield";
 
   return {
     nodeEnv: process.env.NODE_ENV ?? "development",
